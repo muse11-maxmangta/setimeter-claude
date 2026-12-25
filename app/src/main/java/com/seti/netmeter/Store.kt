@@ -78,7 +78,7 @@ object Store {
         val cm = c.getSystemService(ConnectivityManager::class.java)
         if (rx[1] < 0 && cm.getNetworkCapabilities(cm.activeNetwork)
                 ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) {
-            down[1] /= 2; up[1] /= 2
+            down[1] = down[1] / 2; up[1] = up[1] / 2
         }
         val delta = longArrayOf(down[0], up[0], down[1], up[1])
         val total = day(c, key)
