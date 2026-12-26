@@ -183,7 +183,7 @@ class MainActivity : Activity() {
             val value = tile(cards, if (i == 0) R.drawable.ic_download else R.drawable.ic_upload,
                 if (i == 0) "دانلود امروز" else "آپلود امروز", color, 1f)
             val holder = value.parent.parent.parent as LinearLayout
-            today.add(value to bar(holder, color))
+            today.add(value to bar(holder, color).also { it.visibility = View.GONE })
             label(holder, "از ساعت ۰۰:۰۰", 10f, gray)
         }
         split = label(box(page), "", 13f, gray)
@@ -253,6 +253,12 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         if (Store.prefs(this).getBoolean("service", true)) startForegroundService(Intent(this, SpeedService::class.java))
         loadIp()
+        if (!Store.hasAccess(this)) {
+            AlertDialog.Builder(this).setTitle("مصرف دقیق")
+                .setMessage("برای اینکه عدد مصرف از آمار خود گوشی خوانده شود، «دسترسی مصرف» را برای SetiMeter روشن کنید.")
+                .setPositiveButton("روشن کردن") { _, _ -> startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                .setNegativeButton("بعدا", null).show()
+        }
     }
 
     override fun onResume() {

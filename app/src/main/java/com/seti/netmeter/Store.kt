@@ -54,7 +54,21 @@ class Meter {
 object Store {
     fun prefs(c: Context) = c.getSharedPreferences("seti", Context.MODE_PRIVATE)
 
+    private val cache = HashMap<String, Pair<Long, LongArray>>()
+
+    /** Android's own record when Usage Access is granted, otherwise our counter */
+    @Synchronized
     fun day(c: Context, key: String): LongArray {
+        if (!hasAccess(c)) return stored(c, key)
+        val now = SystemClock.elapsedRealtime()
+        cache[key]?.let { if (now - it.first < 5000) return it.second }
+        val start = SimpleDateFormat("yyyyMMdd", Locale.US).parse(key)?.time ?: return stored(c, key)
+        val value = system(c, start, minOf(start + 86400000L, System.currentTimeMillis())) ?: return stored(c, key)
+        cache[key] = now to value
+        return value
+    }
+
+    private fun stored(c: Context, key: String): LongArray {
         val parts = prefs(c).getString("d$key", null)?.split(",")
         return LongArray(4) { parts?.get(it)?.toLong() ?: 0L }
     }
@@ -78,18 +92,29 @@ object Store {
         val cm = c.getSystemService(ConnectivityManager::class.java)
         if (rx[1] < 0 && cm.getNetworkCapabilities(cm.activeNetwork)
                 ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) {
-            down[1] = down[1] / 2; up[1] = up[1] / 2
+            down[1] /= 2; up[1] /= 2
         }
         val delta = longArrayOf(down[0], up[0], down[1], up[1])
-        val total = day(c, key)
+        val total = stored(c, key)
+        // drop impossible jumps (more than 100 MB/s since the last reading)
+        val seconds = ((SystemClock.elapsedRealtime() - p.getLong("at", 0L)) / 1000).coerceIn(1L, 86400L)
+        for (i in 0..3) if (delta[i] > seconds * 104857600L) delta[i] = 0L
+        // one-time reset of today's inflated number
+        if (!p.getBoolean("fix5", false)) { total.fill(0L); delta.fill(0L) }
         for (i in 0..3) total[i] += delta[i]
         var used = p.getLong("pkgUsed", 0L) + delta[0] + delta[1]
         if (p.getBoolean("pkgWifi", false)) used += delta[2] + delta[3]
         val e = p.edit()
-        for (i in 0..2) e.putLong("rx$i", rx[i]).putLong("tx$i", tx[i])
+        for (i in 0..2) {
+            e.putLong("rx$i", if (rebooted) rx[i] else maxOf(rx[i], p.getLong("rx$i", rx[i])))
+            e.putLong("tx$i", if (rebooted) tx[i] else maxOf(tx[i], p.getLong("tx$i", tx[i])))
+        }
+        e.putBoolean("fix5", true).putLong("at", SystemClock.elapsedRealtime())
         e.putString("d$key", total.joinToString(",")).putString("day", key)
         e.putInt("bootCount", boot).putLong("pkgUsed", used)
-        e.putLong("down", total[0] + total[2]).putLong("up", total[1] + total[3]).apply()
+        e.apply()
+        val shown = if (hasAccess(c)) day(c, key) else total
+        p.edit().putLong("down", shown[0] + shown[2]).putLong("up", shown[1] + shown[3]).apply()
     }
 
     @Suppress("DEPRECATION")
