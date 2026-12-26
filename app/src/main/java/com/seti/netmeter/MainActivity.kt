@@ -420,7 +420,29 @@ class MainActivity : Activity() {
         val c = URL(url).openConnection()
         c.connectTimeout = 8000
         c.readTimeout = 8000
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NetPulse")
         return JSONObject(c.getInputStream().bufferedReader().use { it.readText() })
+    }
+
+    /** tries several free services and returns one common shape */
+    private fun findIp(): JSONObject {
+        var failure: Exception? = null
+        for (url in listOf("https://ipwho.is/", "https://ipapi.co/json/",
+            "https://api.ip.sb/geoip", "https://api.ipify.org/?format=json")) {
+            try {
+                val j = get(url)
+                check(j.optBoolean("success", true) && j.optString("ip").isNotBlank())
+                if (j.has("country_name")) j.put("country", j.optString("country_name"))
+                if (!j.has("connection")) {
+                    val isp = j.optString("isp").ifBlank { j.optString("org") }
+                    j.put("connection", JSONObject().put("isp", isp.ifBlank { "نامشخص" }))
+                }
+                return j
+            } catch (e: Exception) {
+                failure = e
+            }
+        }
+        throw failure ?: IllegalStateException()
     }
 
     private fun loadIp() {
@@ -428,8 +450,7 @@ class MainActivity : Activity() {
         label(ip, "در حال دریافت…", 14f, gray)
         Thread {
             try {
-                val j = get("https://ipwho.is/")
-                check(j.optBoolean("success"))
+                val j = findIp()
                 val address = j.getString("ip")
                 val code = j.optString("country_code").lowercase(Locale.US)
                 val flag = runCatching {
@@ -442,7 +463,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     ip.removeAllViews()
-                    label(ip, "دریافت IP ناموفق بود. اینترنت را بررسی و دوباره تلاش کنید.", 14f, red)
+                    label(ip, "دریافت IP ناموفق بود. اینترنت را بررسی و دوباره تلاش کنید.\n" + e.javaClass.simpleName, 14f, red)
                 }
             }
         }.start()
