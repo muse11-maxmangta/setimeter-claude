@@ -22,7 +22,7 @@ class GaugeView(context: Context) : View(context) {
     fun setSpeed(v: Float) {
         anim?.cancel()
         anim = ValueAnimator.ofFloat(value, v).apply {
-            duration = 700
+            duration = 250
             addUpdateListener { value = it.animatedValue as Float; invalidate() }
             start()
         }

@@ -87,7 +87,7 @@ class SpeedService : Service() {
             PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_gauge)
-            .setContentTitle("SetiMeter")
+            .setContentTitle("NetPulse")
             .setContentText(text)
             .setContentIntent(open)
             .setOnlyAlertOnce(true)
@@ -96,6 +96,13 @@ class SpeedService : Service() {
 
     private fun checkLimit() {
         val p = Store.prefs(this)
+        val total = p.getLong("pkgTotal", 0L)
+        val end = p.getLong("pkgEnd", 0L)
+        val left = (total - p.getLong("pkgUsed", 0L)).coerceAtLeast(0L)
+        if (total > 0 && end > System.currentTimeMillis() && left <= total / 5 && p.getLong("pkgWarned", 0L) != end) {
+            p.edit().putLong("pkgWarned", end).apply()
+            nm.notify(3, build("از بسته اینترنت فقط ${size(left)} مانده است", "alert"))
+        }
         val limit = p.getLong("limit", 0L)
         val day = p.getString("day", "")
         if (limit > 0 && p.getLong("down", 0L) + p.getLong("up", 0L) > limit && p.getString("warned", "") != day) {

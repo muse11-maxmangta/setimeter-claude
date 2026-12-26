@@ -161,7 +161,7 @@ class MainActivity : Activity() {
         icon(head, R.drawable.ic_gauge, green, 64)
         val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         head.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
-        label(names, "SetiMeter  ستی‌میتر", 26f).typeface = Typeface.DEFAULT_BOLD
+        label(names, "NetPulse", 26f).typeface = Typeface.DEFAULT_BOLD
         label(names, "داشبورد سرعت شبکه  •  آبی بنفش نئونی", 11f, gray)
         icon(head, R.drawable.ic_bell, cyan) {
             startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -649,17 +649,34 @@ class UsageChart(context: Context) : View(context) {
         val bottom = height - 18 * dp
         val side = 14 * dp
         val most = data.maxOf { it }.coerceAtLeast(1L)
-        val step = (width - side * 2) / maxOf(data.size - 1, 1)
-        fun x(i: Int) = side + i * step
-        fun y(i: Int) = bottom - (bottom - top) * data[i] / most.toFloat()
+        // round grid values: 1, 2, 2.5 or 5 times a power of ten
+        val giga = most >= (1L shl 30)
+        val unit = if (giga) 1073741824.0 else 1048576.0
+        val raw = most / unit / 4
+        val power = Math.pow(10.0, kotlin.math.floor(kotlin.math.log10(raw)))
+        val nice = power * listOf(1.0, 2.0, 2.5, 5.0, 10.0).first { it * power >= raw }
+        val lines = kotlin.math.ceil(most / unit / nice).toInt().coerceAtLeast(1)
+        val ceiling = lines * nice * unit
+        val left = 50 * dp
+        val step = (width - left - side) / maxOf(data.size - 1, 1)
+        fun x(i: Int) = left + i * step
+        fun y(i: Int) = bottom - (bottom - top) * (data[i] / ceiling).toFloat()
         p.shader = null
         p.style = Paint.Style.FILL
         p.textSize = 10 * dp
         p.color = Color.parseColor("#33FFFFFF")
-        for (k in 0..3) canvas.drawRect(0f, top + (bottom - top) * k / 3, width.toFloat(), top + (bottom - top) * k / 3 + 1, p)
+        for (k in 0..lines) {
+            val h = bottom - (bottom - top) * k / lines
+            p.color = Color.parseColor("#33FFFFFF")
+            canvas.drawRect(left, h, width.toFloat(), h + 1, p)
+            p.color = Color.parseColor("#8FA9BF")
+            p.textAlign = Paint.Align.RIGHT
+            val value = java.math.BigDecimal(String.format(Locale.US, "%.3f", k * nice)).stripTrailingZeros().toPlainString()
+            canvas.drawText(value, left - 8 * dp, h + 4 * dp, p)
+        }
         p.color = Color.parseColor("#8FA9BF")
         p.textAlign = Paint.Align.LEFT
-        canvas.drawText("بیشترین: \u2066${size(most)}\u2069", side, 13 * dp, p)
+        canvas.drawText(if (giga) "GB" else "MB", 4 * dp, 11 * dp, p)
         p.textAlign = Paint.Align.CENTER
         val every = maxOf(1, (data.size + 5) / 6)
         for (i in data.indices step every) canvas.drawText(names[i], x(i), height - 4 * dp, p)
