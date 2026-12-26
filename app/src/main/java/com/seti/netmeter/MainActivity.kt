@@ -34,6 +34,9 @@ class MainActivity : Activity() {
     private var days = 7
 
     private lateinit var status: TextView
+    private lateinit var operatorText: TextView
+    private lateinit var linkText: TextView
+    private lateinit var signal: SignalView
     private lateinit var gauge: GaugeView
     private lateinit var down: TextView
     private lateinit var up: TextView
@@ -162,7 +165,17 @@ class MainActivity : Activity() {
                 .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         }
         icon(head, R.drawable.ic_gear, cyan) { settings() }
-        status = label(box(page, green), "", 13f, green)
+        val net = row(box(page, green))
+        signal = SignalView(this)
+        net.addView(signal, LinearLayout.LayoutParams(dp(52), dp(38)))
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        net.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+        operatorText = label(info, "", 18f)
+        operatorText.typeface = Typeface.DEFAULT_BOLD
+        status = label(info, "", 12f, gray)
+        linkText = label(net, "", 13f, green)
+        linkText.layoutParams = LinearLayout.LayoutParams(dp(86), dp(34))
+        linkText.background = shape(green, 17)
 
         val main = box(page, green)
         label(main, "سرعت دانلود فعلی", 14f, cyan)
@@ -253,12 +266,6 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         if (Store.prefs(this).getBoolean("service", true)) startForegroundService(Intent(this, SpeedService::class.java))
         loadIp()
-        if (!Store.hasAccess(this)) {
-            AlertDialog.Builder(this).setTitle("مصرف دقیق")
-                .setMessage("برای اینکه عدد مصرف از آمار خود گوشی خوانده شود، «دسترسی مصرف» را برای SetiMeter روشن کنید.")
-                .setPositiveButton("روشن کردن") { _, _ -> startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-                .setNegativeButton("بعدا", null).show()
-        }
     }
 
     override fun onResume() {
@@ -285,7 +292,10 @@ class MainActivity : Activity() {
         up.text = rate(s[1])
         val cm = getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
-        val operator = getSystemService(TelephonyManager::class.java).networkOperatorName
+        // the SIM used for mobile data; no permission needed
+        var tm = getSystemService(TelephonyManager::class.java)
+        val sim = android.telephony.SubscriptionManager.getDefaultDataSubscriptionId()
+        if (sim >= 0) tm = tm.createForSubscriptionId(sim)
         val type = when {
             caps == null -> "قطع"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "WiFi"
@@ -293,7 +303,12 @@ class MainActivity : Activity() {
         }
         val vpn = if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) " • VPN" else ""
         val clock = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        status.text = ltr("▂▄▆█ $operator • $type$vpn • $clock") + (if (caps != null) "  ● متصل" else "")
+        val level = if (Build.VERSION.SDK_INT >= 28) tm.signalStrength?.level ?: 0 else -1
+        signal.level = level.coerceAtLeast(0)
+        operatorText.text = ltr(tm.networkOperatorName.ifBlank { "بدون سیم‌کارت" })
+        val strength = if (level < 0) "" else " • آنتن ${ltr("$level/4")}"
+        status.text = "$type$vpn$strength • ${ltr(clock)}"
+        linkText.text = if (caps != null) "● متصل" else "○ قطع"
         histDown.add(s[0] / 1048576f); histUp.add(s[1] / 1048576f)
         if (histDown.size > 30) { histDown.removeAt(0); histUp.removeAt(0) }
         sparkDown.data = histDown.toList(); sparkUp.data = histUp.toList()
@@ -372,11 +387,9 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun loadApps() {
         apps.removeAllViews()
-        if (!Store.hasAccess(this)) {
-            label(apps, "اختیاری: برای مصرف هر برنامه و آمار دقیق‌تر", 12f, gray)
-            button(apps, "دادن دسترسی مصرف", orange) { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-            return
-        }
+        val allowed = Store.hasAccess(this)
+        (apps.parent as View).visibility = if (allowed) View.VISIBLE else View.GONE
+        if (!allowed) return
         Thread {
             val manager = getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
             val totals = HashMap<Int, Long>()
@@ -569,3 +582,20 @@ class HourlyChartView(context: Context) : View(context) {
     }
 }
 
+
+class SignalView(context: Context) : View(context) {
+    var level = 0
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width / 4f
+        for (i in 0..3) {
+            val top = height * (0.72f - i * 0.22f)
+            p.shader = if (i < level) LinearGradient(0f, top, 0f, height.toFloat(),
+                Color.parseColor("#38BDF8"), Color.parseColor("#D946EF"), Shader.TileMode.CLAMP) else null
+            p.color = Color.parseColor(if (i < level) "#FFFFFF" else "#332B5C")
+            canvas.drawRoundRect(i * w + w * 0.16f, top, (i + 1) * w - w * 0.16f, height.toFloat(), w * 0.3f, w * 0.3f, p)
+        }
+    }
+}
