@@ -44,14 +44,17 @@ class MainActivity : Activity() {
     private lateinit var split: TextView
     private lateinit var pkgText: TextView
     private lateinit var pkgBar: ProgressBar
-    private lateinit var bars: BarsView
+    private lateinit var bars: UsageChart
+    private lateinit var pkgRing: RingView
+    private lateinit var pkgDays: TextView
+    private lateinit var pkgDaily: TextView
     private lateinit var historyText: TextView
     private lateinit var apps: LinearLayout
     private lateinit var ip: LinearLayout
     private lateinit var sparkDown: SparkView
     private lateinit var sparkUp: SparkView
     private lateinit var donut: DonutView
-    private lateinit var chart: HourlyChartView
+    private lateinit var chart: UsageChart
     private lateinit var ipScore: TextView
     private lateinit var ipCountry: TextView
     private val histDown = mutableListOf<Float>()
@@ -203,23 +206,20 @@ class MainActivity : Activity() {
 
         val pkg = box(page, green)
         title(pkg, R.drawable.ic_package, "بسته اینترنت", green)
-        pkgText = label(pkg, "")
-        pkgBar = bar(pkg, green)
-        button(pkg, "ثبت بسته جدید", green) { newPackage() }
+        val top = row(pkg)
+        pkgRing = RingView(this)
+        top.addView(pkgRing, LinearLayout.LayoutParams(dp(130), dp(130)))
+        pkgText = label(top, "", 16f)
+        pkgText.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        val facts = row(pkg)
+        pkgDays = tile(facts, R.drawable.ic_history, "روز مانده", cyan, 1f)
+        pkgDaily = tile(facts, R.drawable.ic_usage, "سهم هر روز", green, 1f)
+        button(pkg, "＋ ثبت بسته جدید", green) { newPackage() }
 
-        val summary = row(page)
-        val usageCard = box(summary, cyan, 1f)
-        label(usageCard, "مصرف امروز", 16f).typeface = Typeface.DEFAULT_BOLD
-        donut = DonutView(this); usageCard.addView(donut, LinearLayout.LayoutParams(-1, dp(85)))
-        val ipMini = box(summary, green, 1f)
-        label(ipMini, "🛡 وضعیت IP", 16f).typeface = Typeface.DEFAULT_BOLD
-        ipScore = label(ipMini, "—/100", 30f, green).apply { typeface = Typeface.DEFAULT_BOLD }
-        label(ipMini, "تمیزی IP", 11f, gray)
-        ipCountry = label(ipMini, "در حال بررسی…", 15f)
         val chartCard = box(page, green)
-        label(chartCard, "📊 نمودار مصرف ساعتی        امروز ▾", 16f).typeface = Typeface.DEFAULT_BOLD
-        chart = HourlyChartView(this); chartCard.addView(chart, LinearLayout.LayoutParams(-1, dp(117)))
-        label(chartCard, "میانگین  •  اوج مصرف  •  حداقل", 11f, gray)
+        title(chartCard, R.drawable.ic_usage, "مصرف امروز، ساعت به ساعت", green)
+        chart = UsageChart(this)
+        chartCard.addView(chart, LinearLayout.LayoutParams(-1, dp(170)))
         val history = box(page)
         title(history, R.drawable.ic_history, "تاریخچه مصرف", cyan)
         val tabs = row(history)
@@ -229,8 +229,8 @@ class MainActivity : Activity() {
             t.background = shape(cyan)
             t.setOnClickListener { days = n; loadHistory() }
         }
-        bars = BarsView(this)
-        history.addView(bars, LinearLayout.LayoutParams(-1, dp(109)))
+        bars = UsageChart(this)
+        history.addView(bars, LinearLayout.LayoutParams(-1, dp(170)))
         historyText = label(history, "", 13f, gray)
 
         val appCard = box(page)
@@ -244,22 +244,6 @@ class MainActivity : Activity() {
         ipCard.addView(ip)
         button(ipCard, "تازه‌سازی IP", cyan) { loadIp() }
 
-        val nav = row(page)
-        nav.background = shape(green, 28); nav.setPadding(dp(4), dp(6), dp(4), dp(6))
-        for ((txt, res, col) in listOf(
-            Triple("خانه", R.drawable.ic_home, cyan), Triple("وضعیت", R.drawable.ic_speed, green),
-            Triple("کنترل", R.drawable.ic_gear, Color.parseColor("#EC4899")),
-            Triple("پیامک", R.drawable.ic_bell, cyan), Triple("تنظیمات", R.drawable.ic_gear, gray))) {
-            val item = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-            if (txt == "خانه") item.background = shape(cyan, 20)
-            icon(item, res, col, 40)
-            label(item, txt, 11f, if (txt == "خانه") Color.WHITE else gray)
-            item.setOnClickListener { when (txt) {
-                "تنظیمات", "کنترل" -> settings(); "وضعیت" -> loadIp()
-                "پیامک" -> startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                else -> scroll.smoothScrollTo(0, 0) } }
-            nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
-        }
         label(page, "ساخته شده توسط Ali Mtmd", 13f, gray).setPadding(0, dp(12), 0, 0)
         setContentView(scroll)
 
@@ -303,17 +287,23 @@ class MainActivity : Activity() {
         }
         val vpn = if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) " • VPN" else ""
         val clock = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        val level = if (Build.VERSION.SDK_INT >= 28) tm.signalStrength?.level ?: 0 else -1
+        val dbm = if (Build.VERSION.SDK_INT >= 29) tm.signalStrength?.cellSignalStrengths?.firstOrNull()?.dbm else null
+        val level = when {
+            dbm != null && dbm > -140 && dbm < 0 ->
+                if (dbm >= -85) 5 else if (dbm >= -95) 4 else if (dbm >= -105) 3 else if (dbm >= -115) 2 else 1
+            Build.VERSION.SDK_INT >= 28 -> (tm.signalStrength?.level ?: 0).let { if (it == 0) 0 else it + 1 }
+            else -> -1
+        }
         signal.level = level.coerceAtLeast(0)
         operatorText.text = ltr(tm.networkOperatorName.ifBlank { "بدون سیم‌کارت" })
-        val strength = if (level < 0) "" else " • آنتن ${ltr("$level/4")}"
+        val strength = if (level < 0) "" else " • آنتن ${ltr("$level/5")}"
         status.text = "$type$vpn$strength • ${ltr(clock)}"
         linkText.text = if (caps != null) "● متصل" else "○ قطع"
         histDown.add(s[0] / 1048576f); histUp.add(s[1] / 1048576f)
         if (histDown.size > 30) { histDown.removeAt(0); histUp.removeAt(0) }
         sparkDown.data = histDown.toList(); sparkUp.data = histUp.toList()
         sparkDown.invalidate(); sparkUp.invalidate()
-        chart.data = histDown.toList(); chart.invalidate()
+
         if (seconds++ % 5 == 0) loadHistory()
         showPackage()
     }
@@ -335,13 +325,14 @@ class MainActivity : Activity() {
                     text.text = ltr(size(values[i]))
                     progress.progress = (values[i] * 100 / most).toInt()
                 }
-                donut.percent = (values.sum() * 100 / maxOf(values.sum(), 1073741824L)).toInt().coerceIn(0, 100)
-                donut.invalidate()
                 split.text = "امروز  •  دیتا: ${ltr(size(d[0] + d[1]))}   وای‌فای: ${ltr(size(d[2] + d[3]))}"
-                bars.data = data
-                bars.invalidate()
-                historyText.text = "سبز = دیتا: ${ltr(size(data.sumOf { it[0] + it[1] }))}\n" +
-                    "فیروزه‌ای = وای‌فای: ${ltr(size(data.sumOf { it[2] + it[3] }))}"
+                val format = android.icu.text.SimpleDateFormat("M/d", android.icu.util.ULocale("en_US@calendar=persian"))
+                bars.show(data.map { it.sum() }, List(data.size) { format.format(Date(dayStart(data.size - 1 - it))) })
+                val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                val prefs = Store.prefs(this)
+                chart.show(List(hour + 1) { prefs.getLong("u$it", 0L) }, List(hour + 1) { "$it" })
+                historyText.text = "دیتا: ${ltr(size(data.sumOf { it[0] + it[1] }))}\n" +
+                    "وای‌فای: ${ltr(size(data.sumOf { it[2] + it[3] }))}"
             }
         }.start()
     }
@@ -349,17 +340,15 @@ class MainActivity : Activity() {
     private fun showPackage() {
         val p = Store.prefs(this)
         val total = p.getLong("pkgTotal", 0L)
-        if (total <= 0) {
-            pkgText.text = "هنوز بسته‌ای ثبت نشده است"
-            pkgBar.progress = 0
-            return
-        }
         val left = (total - p.getLong("pkgUsed", 0L)).coerceAtLeast(0L)
         val time = p.getLong("pkgEnd", 0L) - System.currentTimeMillis()
-        val rest = if (time > 0) (time + 86399999L) / 86400000L else 0L
-        pkgText.text = if (rest == 0L) "مهلت بسته تمام شده است" else
-            "باقی‌مانده: ${ltr(size(left))}\nروز مانده: $rest  •  سهم هر روز: ${ltr(size(left / rest))}"
-        pkgBar.progress = (left * 100 / total).toInt()
+        val rest = if (total > 0 && time > 0) (time + 86399999L) / 86400000L else 0L
+        val percent = if (total > 0) (left * 100 / total).toInt() else 0
+        pkgRing.show(percent, if (total > 0) "$percent٪" else "—", if (percent > 25) green else red)
+        pkgText.text = if (total <= 0) "هنوز بسته‌ای\nثبت نشده است" else if (rest == 0L) "مهلت بسته\nتمام شده است"
+            else "باقی‌مانده\n${ltr(size(left))}\nاز ${ltr(size(total))}"
+        pkgDays.text = if (rest > 0) "$rest" else "—"
+        pkgDaily.text = if (rest > 0) ltr(size(left / rest)) else "—"
     }
 
     private fun newPackage() {
@@ -461,25 +450,37 @@ class MainActivity : Activity() {
 
     private fun showIp(j: JSONObject, address: String, flag: Bitmap?, risk: Int) {
         ip.removeAllViews()
-        if (flag != null) {
-            ip.addView(ImageView(this).apply { setImageBitmap(flag) }, LinearLayout.LayoutParams(-1, dp(49)))
-        }
-        label(ip, j.optString("country", "نامشخص"), 22f).typeface = Typeface.DEFAULT_BOLD
         val cm = getSystemService(ConnectivityManager::class.java)
         val vpn = cm.getNetworkCapabilities(cm.activeNetwork)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        tile(ip, R.drawable.ic_globe, if (vpn) "IP وی‌پی‌ان (فعال)" else "IP عمومی", green).text = ltr(address)
-        tile(ip, R.drawable.ic_home, "شهر", cyan).text = j.optString("city", "نامشخص")
-        tile(ip, R.drawable.ic_stability, "اپراتور / ISP", cyan).text =
-            ltr(j.optJSONObject("connection")?.optString("isp") ?: "—")
+        val hero = box(ip, if (vpn) green else cyan)
+        if (flag != null) {
+            val image = ImageView(this)
+            image.setImageBitmap(flag)
+            image.adjustViewBounds = true
+            image.background = shape(cyan, 14)
+            image.clipToOutline = true
+            hero.addView(image, LinearLayout.LayoutParams(dp(110), dp(70)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            image.scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        label(hero, j.optString("country", "نامشخص"), 24f).typeface = Typeface.DEFAULT_BOLD
+        label(hero, j.optString("city", "نامشخص"), 14f, gray)
+        label(hero, ltr(address), 21f, cyan).typeface = Typeface.MONOSPACE
+        label(hero, if (vpn) "● VPN فعال است" else "○ بدون VPN", 13f, if (vpn) green else orange)
+        val line = row(ip)
         val score = if (risk < 0) -1 else (100 - risk).coerceIn(0, 100)
         val color = if (score < 0) gray else if (score >= 67) green else if (score >= 34) orange else red
-        val word = if (score >= 67) "تمیز" else if (score >= 34) "مشکوک" else "کثیف"
-        ipScore.text = if (score < 0) "—/100" else "$score/100"
-        ipCountry.text = j.optString("country", "نامشخص") + " • " + j.optString("city", "")
-        val value = tile(ip, R.drawable.ic_ping, "امتیاز تمیزی (تخمینی)", color)
-        value.text = if (score < 0) "نامشخص" else "$score٪ • $word"
-        bar(ip, color).progress = score.coerceAtLeast(0)
+        val clean = box(line, color, 1f)
+        label(clean, "تمیزی IP (تخمینی)", 12f, gray)
+        val ring = RingView(this)
+        ring.show(score.coerceAtLeast(0), if (score < 0) "—" else "$score٪", color)
+        clean.addView(ring, LinearLayout.LayoutParams(-1, dp(100)))
+        label(clean, if (score < 0) "نامشخص" else if (score >= 67) "تمیز" else if (score >= 34) "مشکوک" else "کثیف", 15f, color)
+        val company = box(line, cyan, 1f)
+        company.gravity = Gravity.CENTER
+        icon(company, R.drawable.ic_globe, cyan, 48)
+        label(company, "اپراتور / ISP", 12f, gray)
+        label(company, ltr(j.optJSONObject("connection")?.optString("isp") ?: "—"), 14f)
     }
 
     private fun settings() {
@@ -589,13 +590,100 @@ class SignalView(context: Context) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onDraw(canvas: Canvas) {
-        val w = width / 4f
-        for (i in 0..3) {
-            val top = height * (0.72f - i * 0.22f)
+        val w = width / 5f
+        for (i in 0..4) {
+            val top = height * (0.76f - i * 0.19f)
             p.shader = if (i < level) LinearGradient(0f, top, 0f, height.toFloat(),
                 Color.parseColor("#38BDF8"), Color.parseColor("#D946EF"), Shader.TileMode.CLAMP) else null
             p.color = Color.parseColor(if (i < level) "#FFFFFF" else "#332B5C")
             canvas.drawRoundRect(i * w + w * 0.16f, top, (i + 1) * w - w * 0.16f, height.toFloat(), w * 0.3f, w * 0.3f, p)
         }
+    }
+}
+
+class RingView(context: Context) : View(context) {
+    private var percent = 0
+    private var text = "—"
+    private var tone = Color.GREEN
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun show(value: Int, label: String, color: Int) {
+        percent = value; text = label; tone = color
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val r = minOf(width, height) * 0.4f
+        val cx = width / 2f
+        val cy = height / 2f
+        val box = RectF(cx - r, cy - r, cx + r, cy + r)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = r * 0.2f
+        p.color = Color.parseColor("#251D52")
+        canvas.drawOval(box, p)
+        p.color = tone
+        canvas.drawArc(box, -90f, percent * 3.6f, false, p)
+        p.style = Paint.Style.FILL
+        p.color = Color.WHITE
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = r * 0.48f
+        canvas.drawText(text, cx, cy + p.textSize / 3, p)
+    }
+}
+
+class UsageChart(context: Context) : View(context) {
+    private var data = listOf<Long>()
+    private var names = listOf<String>()
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun show(values: List<Long>, labels: List<String>) {
+        data = values; names = labels
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (data.isEmpty()) return
+        val dp = resources.displayMetrics.density
+        val top = 22 * dp
+        val bottom = height - 18 * dp
+        val side = 14 * dp
+        val most = data.maxOf { it }.coerceAtLeast(1L)
+        val step = (width - side * 2) / maxOf(data.size - 1, 1)
+        fun x(i: Int) = side + i * step
+        fun y(i: Int) = bottom - (bottom - top) * data[i] / most.toFloat()
+        p.shader = null
+        p.style = Paint.Style.FILL
+        p.textSize = 10 * dp
+        p.color = Color.parseColor("#33FFFFFF")
+        for (k in 0..3) canvas.drawRect(0f, top + (bottom - top) * k / 3, width.toFloat(), top + (bottom - top) * k / 3 + 1, p)
+        p.color = Color.parseColor("#8FA9BF")
+        p.textAlign = Paint.Align.LEFT
+        canvas.drawText("بیشترین: \u2066${size(most)}\u2069", side, 13 * dp, p)
+        p.textAlign = Paint.Align.CENTER
+        val every = maxOf(1, (data.size + 5) / 6)
+        for (i in data.indices step every) canvas.drawText(names[i], x(i), height - 4 * dp, p)
+        val line = Path()
+        line.moveTo(x(0), y(0))
+        for (i in 1 until data.size) {
+            val mid = (x(i - 1) + x(i)) / 2
+            line.cubicTo(mid, y(i - 1), mid, y(i), x(i), y(i))
+        }
+        val area = Path(line)
+        area.lineTo(x(data.size - 1), bottom)
+        area.lineTo(x(0), bottom)
+        area.close()
+        p.shader = LinearGradient(0f, top, 0f, bottom, Color.parseColor("#99D946EF"),
+            Color.parseColor("#0038BDF8"), Shader.TileMode.CLAMP)
+        canvas.drawPath(area, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2.5f * dp
+        p.shader = LinearGradient(0f, 0f, width.toFloat(), 0f, Color.parseColor("#38BDF8"),
+            Color.parseColor("#D946EF"), Shader.TileMode.CLAMP)
+        canvas.drawPath(line, p)
+        p.shader = null
+        p.style = Paint.Style.FILL
+        p.color = Color.WHITE
+        for (i in data.indices) if (data[i] > 0) canvas.drawCircle(x(i), y(i), 2.5f * dp, p)
     }
 }

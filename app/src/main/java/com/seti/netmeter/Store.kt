@@ -102,6 +102,8 @@ object Store {
         // one-time reset of today's inflated number
         if (!p.getBoolean("fix5", false)) { total.fill(0L); delta.fill(0L) }
         for (i in 0..3) total[i] += delta[i]
+        val hourKey = "u" + Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val hourBytes = (if (sameDay) p.getLong(hourKey, 0L) else 0L) + delta.sum()
         var used = p.getLong("pkgUsed", 0L) + delta[0] + delta[1]
         if (p.getBoolean("pkgWifi", false)) used += delta[2] + delta[3]
         val e = p.edit()
@@ -109,6 +111,8 @@ object Store {
             e.putLong("rx$i", if (rebooted) rx[i] else maxOf(rx[i], p.getLong("rx$i", rx[i])))
             e.putLong("tx$i", if (rebooted) tx[i] else maxOf(tx[i], p.getLong("tx$i", tx[i])))
         }
+        if (!sameDay) for (h in 0..23) e.remove("u$h")
+        e.putLong(hourKey, hourBytes)
         e.putBoolean("fix5", true).putLong("at", SystemClock.elapsedRealtime())
         e.putString("d$key", total.joinToString(",")).putString("day", key)
         e.putInt("bootCount", boot).putLong("pkgUsed", used)
