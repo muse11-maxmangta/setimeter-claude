@@ -100,10 +100,16 @@ object Store {
         val seconds = ((SystemClock.elapsedRealtime() - p.getLong("at", 0L)) / 1000).coerceIn(1L, 86400L)
         for (i in 0..3) if (delta[i] > seconds * 104857600L) delta[i] = 0L
         // one-time reset of today's inflated number
-        if (!p.getBoolean("fix5", false)) { total.fill(0L); delta.fill(0L) }
+        val reset = !p.getBoolean("fix17", false)
+        if (reset) {
+            // start today again, from Android's own record when Usage Access is on
+            val real = system(c, dayStart(0), now)
+            for (i in 0..3) total[i] = real?.get(i) ?: 0L
+            delta.fill(0L)
+        }
         for (i in 0..3) total[i] += delta[i]
         val hourKey = "u" + Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val hourBytes = (if (sameDay) p.getLong(hourKey, 0L) else 0L) + delta.sum()
+        val hourBytes = (if (sameDay && !reset) p.getLong(hourKey, 0L) else 0L) + delta.sum()
         var used = p.getLong("pkgUsed", 0L) + delta[0] + delta[1]
         if (p.getBoolean("pkgWifi", false)) used += delta[2] + delta[3]
         val e = p.edit()
@@ -111,9 +117,9 @@ object Store {
             e.putLong("rx$i", if (rebooted) rx[i] else maxOf(rx[i], p.getLong("rx$i", rx[i])))
             e.putLong("tx$i", if (rebooted) tx[i] else maxOf(tx[i], p.getLong("tx$i", tx[i])))
         }
-        if (!sameDay) for (h in 0..23) e.remove("u$h")
+        if (!sameDay || reset) for (h in 0..23) e.remove("u$h")
         e.putLong(hourKey, hourBytes)
-        e.putBoolean("fix5", true).putLong("at", SystemClock.elapsedRealtime())
+        e.putBoolean("fix17", true).putLong("at", SystemClock.elapsedRealtime())
         e.putString("d$key", total.joinToString(",")).putString("day", key)
         e.putInt("bootCount", boot).putLong("pkgUsed", used)
         e.apply()

@@ -270,7 +270,6 @@ class MainActivity : Activity() {
 
     private fun update() {
         val s = meter.read()
-        Store.sample(this, s[0])
         gauge.setSpeed(s[0] / 1048576f)
         down.text = rate(s[0])
         up.text = rate(s[1])
@@ -453,9 +452,16 @@ class MainActivity : Activity() {
                 val j = findIp()
                 val address = j.getString("ip")
                 val code = j.optString("country_code").lowercase(Locale.US)
-                val flag = runCatching {
-                    URL("https://flagcdn.com/w160/$code.png").openStream().use { BitmapFactory.decodeStream(it) }
-                }.getOrNull()
+                val flag = listOf("https://flagcdn.com/w160/$code.png",
+                    "https://flagsapi.com/${code.uppercase(Locale.US)}/flat/64.png")
+                    .asSequence().mapNotNull { link ->
+                        runCatching {
+                            val c = URL(link).openConnection()
+                            c.connectTimeout = 5000
+                            c.readTimeout = 5000
+                            c.getInputStream().use { BitmapFactory.decodeStream(it) }
+                        }.getOrNull()
+                    }.firstOrNull()
                 val risk = runCatching {
                     get("https://proxycheck.io/v2/$address?vpn=1&risk=1").getJSONObject(address).optInt("risk", -1)
                 }.getOrDefault(-1)
@@ -483,6 +489,12 @@ class MainActivity : Activity() {
             image.clipToOutline = true
             hero.addView(image, LinearLayout.LayoutParams(dp(110), dp(70)).apply { gravity = Gravity.CENTER_HORIZONTAL })
             image.scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        // offline fallback when no flag image could be downloaded
+        val code = j.optString("country_code").uppercase(Locale.US)
+        if (flag == null && code.length == 2 && code.all { it in 'A'..'Z' }) {
+            val emoji = code.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+            label(hero, emoji, 48f)
         }
         label(hero, j.optString("country", "نامشخص"), 24f).typeface = Typeface.DEFAULT_BOLD
         label(hero, j.optString("city", "نامشخص"), 14f, gray)
