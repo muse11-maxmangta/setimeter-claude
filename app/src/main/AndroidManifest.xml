@@ -13,7 +13,7 @@
             <category android:name="android.intent.category.LAUNCHER"/>
         </intent>
     </queries>
-    <application android:label="SetiMeter" android:icon="@mipmap/ic_launcher"
+    <application android:label="NetPulse" android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
